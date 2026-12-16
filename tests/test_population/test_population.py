@@ -247,6 +247,45 @@ def test_population_quantile_median_min_max(n):
         assert rank(0.25) == 2
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered")
+def test_population_sort_and_quantile_with_nan_measure():
+    # Zero returns have a NaN Sharpe ratio (zero mean over zero volatility)
+    rng = np.random.default_rng(42)
+    returns = rng.normal(0.001, 0.01, size=(252, 1))
+
+    def portfolio(name):
+        X = np.zeros_like(returns) if name == "nan" else returns + 0.0005 * int(name)
+        return Portfolio(X=X, weights=np.array([1.0]), name=name)
+
+    # The Sharpe ratio increases with the integer name
+    population = Population([portfolio(n) for n in ["2", "nan", "0", "3", "nan", "1"]])
+    assert np.isnan(population.measures(RatioMeasure.SHARPE_RATIO)).sum() == 2
+
+    def names(pop):
+        return [p.name for p in pop]
+
+    ascending = population.sort_measure(RatioMeasure.SHARPE_RATIO)
+    descending = population.sort_measure(RatioMeasure.SHARPE_RATIO, reverse=True)
+    assert names(ascending) == ["0", "1", "2", "3", "nan", "nan"]
+    assert names(descending) == ["3", "2", "1", "0", "nan", "nan"]
+    assert population.min_measure(RatioMeasure.SHARPE_RATIO).name == "0"
+    assert population.max_measure(RatioMeasure.SHARPE_RATIO).name == "3"
+    assert population.quantile(RatioMeasure.SHARPE_RATIO, q=0.5).name == "1"
+
+
+@pytest.mark.filterwarnings("ignore:invalid value encountered")
+def test_population_quantile_without_non_nan_measure():
+    nan_population = Population(
+        [Portfolio(X=np.zeros((10, 1)), weights=np.array([1.0])) for _ in range(2)]
+    )
+    assert len(nan_population.sort_measure(RatioMeasure.SHARPE_RATIO)) == 2
+    for population in [nan_population, Population([])]:
+        with pytest.raises(ValueError, match="no portfolio has a non-NaN"):
+            population.quantile(RatioMeasure.SHARPE_RATIO, q=0.5)
+        with pytest.raises(ValueError, match="no portfolio has a non-NaN"):
+            population.max_measure(RatioMeasure.SHARPE_RATIO)
+
+
 @pytest.mark.parametrize("to_surface", [False, True])
 def test_population_plot_measures(population, to_surface):
     assert population.plot_measures(

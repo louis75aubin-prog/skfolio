@@ -412,14 +412,19 @@ class Population(list):
         Returns
         -------
         values : Populations
-            The sorted population.
+            The sorted population. Portfolios whose measure is NaN are placed last,
+            in their original order, for both values of `reverse`.
         """
+        portfolios = [x for x in self if not isinstance(x, FailedPortfolio)]
+        values = [x.__getattribute__(measure.value) for x in portfolios]
+        is_nan = np.isnan(values)
+        # NaN does not compare with numbers, so sorting it with them would corrupt
+        # the order of the other portfolios.
+        ranked = sorted(
+            np.flatnonzero(~is_nan), key=lambda i: values[i], reverse=reverse
+        )
         return self.__class__(
-            sorted(
-                [x for x in self if not isinstance(x, FailedPortfolio)],
-                key=lambda x: x.__getattribute__(measure.value),
-                reverse=reverse,
-            )
+            [portfolios[i] for i in [*ranked, *np.flatnonzero(is_nan)]]
         )
 
     def quantile(
@@ -438,16 +443,27 @@ class Population(list):
         q : float
             The quantile value between 0 and 1. For `q=0.5` and an even number
             of portfolios, the lower of the two middle portfolios is returned.
+            Portfolios whose measure is NaN are ignored.
 
         Returns
         -------
         values : BasePortfolio
            Portfolio corresponding to the `q` quantile for the measure.
+
+        Raises
+        ------
+        ValueError
+            If no portfolio has a non-NaN measure.
         """
         if not 0 <= q <= 1:
             raise ValueError("The quantile`q` must be between 0 and 1")
         sorted_portfolios = self.sort_measure(measure=measure, reverse=False)
-        n = len(sorted_portfolios)
+        # NaN measures are sorted last and excluded from the ranking.
+        n = int(np.count_nonzero(~np.isnan(sorted_portfolios.measures(measure))))
+        if n == 0:
+            raise ValueError(
+                f"Cannot select a quantile: no portfolio has a non-NaN {measure}."
+            )
         k = min(n - 1, max(0, int(np.floor(n * q + 0.5)) - 1))
         return sorted_portfolios[k]
 
